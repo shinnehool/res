@@ -1,0 +1,27 @@
+__pycache__/
+*.pyc
+CLAUDE.local.md
+
+# 数据 — 不提交
+t2extrct/
+test/
+val/
+all/
+*.png
+*.nii
+*.nii.gz
+*.h5
+
+# 输出 — 不提交
+results/
+smokeresult/
+out_dir_smoke/
+results_smoke/
+*.pt
+*.pth
+*.pkl
+
+# IDE
+.idea/
+.vscode/
+.cctx/

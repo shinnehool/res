@@ -1,0 +1,121 @@
+# ============================================================================
+# PixelDiT-SRDiff 配置文件
+# 基于 ResShift 扩散 + PixelDiT UNet 的 4× 医学图像超分
+# ============================================================================
+
+# ---------------------------------------------------------------------------
+# 模型结构参数
+# ---------------------------------------------------------------------------
+model:
+  # ---- UNet 核心 ----
+  image_size: 256
+  in_channels: 1
+  out_channels: 1
+  model_channels: 64               # 基础通道数（96→64，~2× 参数缩减）
+  channel_mult: [1, 2, 3, 4]       # 减轻 64² 层（384→192）
+  num_res_blocks: [1, 1, 1, 2]    # 高分辨率层削减 ResBlock
+  attention_resolutions: [16]            # PixelDiTBlock 仅 bottleneck；高层 ResBlock 用轻量 s_cond 调制
+  dropout: 0.0
+  cond_lq: true                    # 启用 LR 条件输入
+  cond_mask: false                 # 不使用 mask
+  use_scale_shift_norm: false      # ResBlock 中使用 scale-shift 调制
+  resblock_updown: false           # 使用 Conv 下采样而非 ResBlock
+
+  # ---- DiT Path ----
+  dit_n_layers: 3                  # 4→3
+  dit_hidden_dim: 192              # DiT token 维度（256→192）
+  dit_patch_size: 4                # LR patch 大小 (64/4=16 → 256 tokens)
+  time_embed_dim: 256              # 时间嵌入维度
+
+  # ---- PixelDiTBlock ----
+  compact_dim: 192                 # compaction 后的 token 维度（256→192）
+  wfno_modes: 12
+  wfno_alpha: 0.7
+  attn_hidden_mult: 2              # AttnO 隐藏层倍数
+  gate_hidden_mult: 1              # GFM gate 隐藏层倍数
+  mlp_expansion: 2                 # ConvMLP 隐藏层倍数（4→2，减半 MLP 参数）
+
+  # ---- LR Encoder ----
+  lr_size: 64
+  lr_enc_channels: [32, 64, 96]   # 缩减 3 阶段通道
+
+# ---------------------------------------------------------------------------
+# 扩散参数 (ResShift)
+# ---------------------------------------------------------------------------
+diffusion:
+  sf: 1.0
+  schedule_name: "exponential"
+  schedule_kwargs: {power: 0.3}
+  etas_end: 0.99
+  steps: 8                        # 扩散步数
+  min_noise_level: 0.2
+  kappa: 1.0                       # 噪声系数，2.0→1.0，让残差信号不被淹没
+  weighted_mse: false
+  predict_type: "residual"        # model predicts residual (y-x_0), zero-init→bicubic基线
+  timestep_respacing: null        # null = use all steps
+  scale_factor: 1.0
+  normalize_input: false
+  latent_flag: false
+
+# ---------------------------------------------------------------------------
+# 训练参数
+# ---------------------------------------------------------------------------
+training:
+  epochs: 200
+  batch_size: 4
+  test_batch_size: 2
+  lr: 5.0e-5                     # Res-SRDiff 论文值 (2e-5~5e-5)
+  lr_min: 1.0e-6                  # cosine 衰减终端
+  lr_schedule: "cosine"           # cosine / step
+  warmup_iterations: 5000         # 5000 步预热，与论文一致
+  weight_decay: 1.0e-5
+  betas_G: [0.9, 0.999]
+  ema_rate: 0.998
+  use_amp: false
+  grad_clip: 1.0                  # 梯度裁剪阈值
+
+  # ---- 损失 (Res-SRDiff 论文比例 MSE:LPIPS ≈ 4:1) ----
+  loss_coef: [4.0, 1.0]         # [MSE, LPIPS] 4:1 与论文一致
+  freq_loss_weight: 0.5          # 频域 L1 辅助中高频纹理
+  grad_loss_weight: 0.3          # 梯度 L1 保持边缘锐度
+  l1_pixel_weight: 1.0           # 像素 L1 保真度核心
+
+  # ---- 数据 ----
+  train_dir: "../t2extrct"
+  val_dir: "../val"
+  test_dir: "../test"
+  num_workers: 4
+  prefetch_factor: 8
+
+  # ---- 日志与保存 ----
+  num_gpus: 1                      # GPU 数量
+  val_interval: 1                  # 每 N 个 epoch 验证一次
+  save_interval: 5                 # 每 N 个 epoch 保存一次
+  out_dir: "../results"
+  out_dir_test: "../results"       # 推理输出目录
+
+  # ---- 断点续训（自动检测 latest_content.pth）----
+
+# ---------------------------------------------------------------------------
+# 推理参数
+# ---------------------------------------------------------------------------
+inference:
+  batch_size: 2
+  out_dir: "../results"
+  model_ckpt_path: null            # null = 使用 out_dir 下的 checkpoint
+
+# ---------------------------------------------------------------------------
+# Smoke 测试 — 仅覆盖训练参数，模型/扩散与正式训练完全一致
+# ---------------------------------------------------------------------------
+smoke:
+  training:
+    epochs: 500                    # 更多 epoch 不如更稳的更新
+    lr: 1.0e-4                     # 过拟合测试需要更高 LR 快速收敛
+    ema_rate: 0.99                 # 快速 EMA（500 epoch 短训练，0.999 半衰期太长）
+    warmup_iterations: 30
+    val_interval: 25
+    save_interval: 99
+    num_workers: 1
+    prefetch_factor: 2
+    out_dir: "../smokeresult"
+    out_dir_test: "../smokeresult"
